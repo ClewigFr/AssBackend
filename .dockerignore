@@ -1,6 +1,18 @@
+# Only the Gradle files, gradle/, resources/ and src/ are copied; this keeps the build
+# context small (it's uploaded on every build) and local leftovers out.
 build
 .gradle
+.kotlin
 .idea
+.git
+.github
+.claude
 local.properties
+.env
 deploy
+docs
+scripts
+test
+testresources
 *.md
+.DS_Store

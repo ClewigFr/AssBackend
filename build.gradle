@@ -68,3 +68,12 @@ shadowJar {
     // Ktor/Netty rely on ServiceLoader files, which must be merged in the fat jar
     mergeServiceFiles()
 }
+
+// Downloads everything a build needs (libraries, Kotlin compiler), without compiling.
+// The Dockerfile runs it before copying the sources, so dependencies stay in a cached layer.
+tasks.register('resolveDependencies') {
+    description = 'Downloads the build dependencies, for the Dockerfile dependency layer'
+    inputs.files(['compileClasspath', 'runtimeClasspath', 'kotlinCompilerClasspath', 'kotlinCompilerPluginClasspathMain']
+        .collect { configurations.named(it) })
+    doLast {}
+}
