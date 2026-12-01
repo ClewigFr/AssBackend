@@ -105,4 +105,13 @@ class SecurityTest {
     ) {
         assertTrue(call(HttpMethod.Get, "/").headers["Strict-Transport-Security"]!!.startsWith("max-age="))
     }
+
+    @Test
+    fun weakSessionSignKeysAreRefused() {
+        assertEquals(32, parseSessionSignKey("ab".repeat(32)).size)
+        assertEquals(48, parseSessionSignKey(" " + "AB".repeat(48) + " ").size)
+        listOf("00".repeat(16), "secret", "0".repeat(65), "zz".repeat(32)).forEach { key ->
+            assertTrue(runCatching { parseSessionSignKey(key) }.exceptionOrNull() is IllegalArgumentException, key)
+        }
+    }
 }

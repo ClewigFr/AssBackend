@@ -77,4 +77,13 @@ class PasswordResetTest {
         assertEquals(HttpStatusCode.BadRequest,
             call(HttpMethod.Post, "/password/reset", json = """{"token":"$token","new":"newsecret1"}""").status)
     }
+
+    @Test
+    fun emailsToOneAddressAreCapped() = withServer("ktor.security.link_emails_per_hour" to "2") {
+        registerAndLogin("a@x.io")
+        repeat(4) { assertEquals(HttpStatusCode.NoContent, forgot("a@x.io").status) }
+        lastToken(2)
+        delay(300)
+        assertEquals(2, sentMails().size)
+    }
 }

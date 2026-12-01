@@ -48,6 +48,8 @@ services:
       # Sign-up bot protection (see the README)
       EMAIL_VERIFICATION: ${EMAIL_VERIFICATION:-true}
       MAX_SIGNUPS_PER_HOUR: ${MAX_SIGNUPS_PER_HOUR:-30}
+      # Reset and verification emails per address and hour
+      LINK_EMAILS_PER_HOUR: ${LINK_EMAILS_PER_HOUR:-5}
       TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:-}
       TURNSTILE_SECRET: ${TURNSTILE_SECRET:-}
       # Accept views without "app" (Android library before AssConfig)

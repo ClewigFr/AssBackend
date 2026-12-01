@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Security
+- `SESSION_SIGN_KEY` must be at least 32 bytes in hex (`openssl rand -hex 32`): the server now refuses to start with a shorter or malformed key, which could be brute-forced from one cookie to sign sessions for any account. Ktor's hex parsing also dropped an odd last digit silently. **Upgrade note:** check the key in `.env` before pulling the new image.
+- Password reset and verification emails are capped per address: `LINK_EMAILS_PER_HOUR` (default `5`, both kinds together, `0`: no cap). Over it the answer doesn't change and no email is sent. Before, anyone could flood an inbox with them from many IPs, for example by signing up again and again over an unverified account, which the hourly sign-up cap didn't count.
+- The server warns at start when it runs in `dev` (the default `KTOR_ENV`) on a persistent database: `dev` has a random session key, open registration, non-`Secure` cookies and logs emails with their links.
+
 ### Changed
 - `GET /login` answers `200 "Not logged"` instead of `401` without a valid session: it's the dashboard's startup check, not an error (no 4xx on every visit). The dashboard only reads the body.
 

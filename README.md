@@ -8,7 +8,7 @@ Everything is set through environment variables, which are read in `resources/ap
 
 | Variable            | Required        | Default            | Purpose                                  |
 |---------------------|-----------------|--------------------|------------------------------------------|
-| `SESSION_SIGN_KEY`  | **yes, in prod**| random (dev only)  | Hex key used to sign session cookies     |
+| `SESSION_SIGN_KEY`  | **yes, in prod**| random (dev only)  | Hex key used to sign session cookies, at least 32 bytes (64 hex digits) |
 | `CORS_ORIGINS`      | yes, in prod    | `http://localhost:8080` | Comma-separated dashboard origins allowed to call the API with cookies, e.g. `https://ass-dashboard.example.com` |
 | `REGISTRATION_OPEN` | no              | `true` in dev, `false` otherwise | Allow `POST /register`. Each account only sees its own applications; leave it closed if strangers shouldn't use your server |
 | `JDBC_DATABASE_URL` | yes, in prod    | in-memory H2       | Database URL (PostgreSQL in prod)        |
@@ -32,14 +32,15 @@ Everything is set through environment variables, which are read in `resources/ap
 | `EMAIL_VERIFICATION` | no             | `true`             | New accounts can't sign in until they open the link emailed to them (valid 24 hours); unverified accounts are deleted after 24 hours. Needs `SMTP_HOST` |
 | `SIGNUP_MIN_SECONDS` | no             | `3`                | `POST /register` needs a `formToken` from `GET /register/form`; a sign-up sent sooner after it is treated as a bot (`0` disables the form token) |
 | `MAX_SIGNUPS_PER_HOUR` | no           | `30`               | Accounts created per hour, all clients together (`429` over it, `0`: no cap) |
+| `LINK_EMAILS_PER_HOUR` | no           | `5`                | Password reset and verification emails per address and hour, together; more are silently not sent, so nobody can flood an inbox with them (`0`: no cap) |
 | `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET` | no |              | Cloudflare Turnstile on sign-up, on when both are set |
 | `LEGACY_VIEWS`      | no              | `false`            | `true` accepts `POST /views` bodies without `"app"`: library before 0.3.0, or the deprecated `getInstance(context, verbose)` (see [Applications](#applications)) |
-| `KTOR_ENV`          | no              | `dev`              | `dev` uses H2; any other value uses PostgreSQL |
+| `KTOR_ENV`          | no              | `dev`              | `dev` uses H2; any other value uses PostgreSQL. **Never deploy in `dev`**: random session key, open registration, non-`Secure` cookies, emails logged with their links. The server warns at start when `dev` runs on a persistent database |
 | `PORT`              | no              | `8080`             | HTTP port                                |
 
 ### Session signing key
 
-Session cookies are signed with HMAC so that a client can't forge a session for another user. Outside `dev`, **the server refuses to start if `SESSION_SIGN_KEY` is missing**.
+Session cookies are signed with HMAC so that a client can't forge a session for another user. Outside `dev`, **the server refuses to start if `SESSION_SIGN_KEY` is missing**, and in any environment if it is shorter than 32 bytes or isn't hex (a short key can be brute-forced from a single cookie).
 
 1. Generate a random key of at least 32 bytes, written in hex:
    ```bash

@@ -18,6 +18,7 @@ import com.ass.ingest.ViewIngestor
 import com.ass.model.AssJson
 import com.ass.account.Quotas
 import com.ass.account.AccountMails
+import com.ass.account.LinkMailLimit
 import com.ass.account.account
 import com.ass.account.limits
 import com.ass.versions.GitHubReleases
@@ -92,6 +93,11 @@ fun main(args: Array<String>): Unit = io.ktor.server.netty.EngineMain.main(args)
 @Suppress("unused") // Referenced in application.conf
 fun Application.module() {
     val databaseUrl = environment.config.property("ktor.deployment.database_url").getString()
+    if (isDev && !databaseUrl.startsWith("jdbc:h2:mem:")) log.warn(
+        "KTOR_ENV is dev (the default) with a persistent database: session keys are random, registration is open, " +
+            "cookies aren't Secure, the client IP is never read from a proxy and emails are logged with their links. " +
+            "Set KTOR_ENV=prod for a real deployment."
+    )
     val db = Db(
         url = databaseUrl,
         driver = if (databaseUrl.startsWith("jdbc:h2:")) "org.h2.Driver" else "org.postgresql.Driver",
@@ -145,7 +151,9 @@ fun Application.module() {
     // Where the reset links point: DASHBOARD_URL, else the first CORS origin
     val dashboardUrl = (environment.config.propertyOrNull("ktor.security.dashboard_url")?.getString()?.takeIf { it.isNotBlank() }
         ?: corsOrigins.first()).trimEnd('/')
-    val verification = if (configBool("ktor.security.email_verification", true)) EmailVerification(db, mailer, dashboardUrl) else null
+    // Reset and verification links to one address per hour, together (0: no cap)
+    val linkMails = LinkMailLimit(configInt("ktor.security.link_emails_per_hour", 5))
+    val verification = if (configBool("ktor.security.email_verification", true)) EmailVerification(db, mailer, dashboardUrl, linkMails) else null
     verification?.let { attributes.put(VerificationKey, it) }
     if (verification != null) launch {
         while (true) {
@@ -198,7 +206,7 @@ fun Application.module() {
         account(db, quotas, pageCache, statsService, rateLimited = authRateLimit > 0)
         limits(quotas, retention.days)
         versions(libraryVersions)
-        passwordReset(db, mailer, dashboardUrl, rateLimited = authRateLimit > 0)
+        passwordReset(db, mailer, dashboardUrl, rateLimited = authRateLimit > 0, limit = linkMails)
         login(db, rateLimited = authRateLimit > 0, verification)
         register(db, rateLimited = authRateLimit > 0, signup)
     }
@@ -351,11 +359,29 @@ private val Application.sessionSignKey: ByteArray
     get() {
         val configured = environment.config.propertyOrNull("ktor.security.session_sign_key")?.getString()
         return when {
-            !configured.isNullOrBlank() -> hex(configured)
+            !configured.isNullOrBlank() -> parseSessionSignKey(configured)
             isDev -> ByteArray(32).also { SecureRandom().nextBytes(it) }
             else -> error("SESSION_SIGN_KEY must be set in production")
         }
     }
+
+/**
+ * The key in SESSION_SIGN_KEY: at least 32 bytes in hex. A shorter or malformed one stops the
+ * start: a short HMAC key can be brute-forced from one cookie, and then anyone can sign a session
+ * for any account. (Ktor's hex() would silently drop an odd last digit.)
+ */
+internal fun parseSessionSignKey(value: String): ByteArray {
+    val trimmed = value.trim()
+    require(trimmed.length % 2 == 0 && trimmed.length >= MIN_SIGN_KEY_BYTES * 2 && trimmed.all { it.isHexDigit() }) {
+        "SESSION_SIGN_KEY must be at least $MIN_SIGN_KEY_BYTES bytes written in hex (${MIN_SIGN_KEY_BYTES * 2} hex digits or more): " +
+            "generate one with openssl rand -hex 32"
+    }
+    return hex(trimmed)
+}
+
+private const val MIN_SIGN_KEY_BYTES = 32
+
+private fun Char.isHexDigit() = this in '0'..'9' || this in 'a'..'f' || this in 'A'..'F'
 
 /**
  * Origins allowed by CORS, e.g. "https://dashboard.example.com,http://localhost:8080".

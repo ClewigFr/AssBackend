@@ -1,5 +1,6 @@
 package com.ass.signup
 
+import com.ass.account.LinkMailLimit
 import com.ass.account.newToken
 import com.ass.account.sha256
 import com.ass.dao.EmailVerifications
@@ -17,6 +18,7 @@ import org.jetbrains.exposed.v1.jdbc.deleteWhere
 import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.update
+import org.slf4j.LoggerFactory
 
 const val VERIFY_TOKEN_TTL_MS = 24L * 60 * 60 * 1000
 /** Verification links that can be pending at once for one account (older ones are dropped). */
@@ -25,16 +27,28 @@ const val MAX_PENDING_VERIFICATIONS = 3
 /**
  * New accounts can't sign in until the link emailed to them is opened; unverified accounts are
  * deleted after [VERIFY_TOKEN_TTL_MS], so accounts made by bots with made-up addresses vanish.
+ * Links to one address are capped by [limit], shared with the password reset emails.
  */
-class EmailVerification(private val db: Db, private val mailer: Mailer, private val dashboardUrl: String) {
+class EmailVerification(
+    private val db: Db,
+    private val mailer: Mailer,
+    private val dashboardUrl: String,
+    private val limit: LinkMailLimit = LinkMailLimit(0)
+) {
+    private val log = LoggerFactory.getLogger("EmailVerification")
 
     /**
      * Emails a new link to [user]. With [passwordHash] (a sign-up over an unverified account),
      * opening this link sets that password: whoever registered an address first can't keep their
      * password once the owner of the address confirms it. Other pending links stay valid (each
-     * applies its own sign-up's password), at most [MAX_PENDING_VERIFICATIONS].
+     * applies its own sign-up's password), at most [MAX_PENDING_VERIFICATIONS]. Over [limit],
+     * nothing is sent or stored (the address isn't logged).
      */
     suspend fun sendLink(user: User, passwordHash: String? = null, now: Long = System.currentTimeMillis()) {
+        if (!limit.take(user.email, now)) {
+            log.warn("Verification email not sent: hourly cap of link emails reached for this address")
+            return
+        }
         val token = newToken()
         val userId = user.id
         db.query {

@@ -49,8 +49,11 @@ const val MAX_PENDING_RESETS = 3
  *      If it exists, emails a link to <dashboard>/#/reset?token=…, valid for 1 hour, usable once.
  * POST /password/reset  {"token","new"} -> 204: sets the password, signs out every session and
  *      cancels the other links. 400 if the token is unknown, used or expired, or the password invalid.
+ *
+ * Emails to one address are capped by [limit] (shared with the verification links): over it the
+ * answer is the same 204, without an email.
  */
-fun Route.passwordReset(db: Db, mailer: Mailer, dashboardUrl: String, rateLimited: Boolean) {
+fun Route.passwordReset(db: Db, mailer: Mailer, dashboardUrl: String, rateLimited: Boolean, limit: LinkMailLimit = LinkMailLimit(0)) {
     route("/password") {
         limitedTo(rateLimited) {
             post("/forgot") {
@@ -60,6 +63,10 @@ fun Route.passwordReset(db: Db, mailer: Mailer, dashboardUrl: String, rateLimite
                 application.launch {
                     try {
                         val user = fetchUser(db, email) ?: return@launch
+                        if (!limit.take(user.email)) {
+                            application.log.warn("Password reset email not sent: hourly cap of link emails reached for this address")
+                            return@launch
+                        }
                         val token = newToken()
                         val now = System.currentTimeMillis()
                         db.query {
